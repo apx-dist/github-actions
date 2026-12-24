@@ -28,9 +28,9 @@ permissions: {}
 
 env:
   # RELEASE FILLS: the exact @marsx-dev/apx-github-actions version this commit runs.
-  APX_SCAN_VERSION: '0.29.4'
+  APX_SCAN_VERSION: '0.29.6'
   # RELEASE FILLS: npm's dist.integrity of that version's tarball (sha512-<base64>).
-  APX_SCAN_INTEGRITY: 'sha512-K6wZa5A4IAZBTZdLG5R9EXxHC/NnmIBtzDHLhlV/d/9vG4gjVNDBw3mH2ZrrxegmtpyNVjWUlwtrnWyb4K6TnQ=='
+  APX_SCAN_INTEGRITY: 'sha512-FyFgaTtAc8yhEXzauaBkhs+cfDRTt5EfwN9hZq5Ts187e2swmI1YTZT1qdYQ2ZovwyEVdKuj0juJpvsUdpUhcA=='
 
 jobs:
   scan:
