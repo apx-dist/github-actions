@@ -1,0 +1,80 @@
+# apx-github-actions attest (pipeline guard spec §4.5): after a build, in the customer's own job. Computes the SHA-256 of each
+# file subject (an image is named by its digest, name@sha256:<hex>), asks apx to sign an in-toto statement with SLSA
+# provenance v1 for them with the organization's provenance key, and writes the signed DSSE envelope to a file (output
+# `envelope`). The job needs `permissions: { id-token: write }`; apx records the job token's repository, commit,
+# workflow and run. Verify later with `apx-github-actions verify <file> --org <org> --envelope <path>` or cosign.
+name: apx-github-actions attest
+description: Record what this job built in apx, signed with your organization's provenance key.
+inputs:
+  org:
+    description: Your apx organization id.
+    required: true
+  zone:
+    description: Your apx installation's domain.
+    default: marsapi.net
+  subjects:
+    description: 'Space-separated files and images (image@sha256:<64 hex>), at most 50.'
+    required: true
+  out:
+    description: Where to write the signed envelope; a file under RUNNER_TEMP when empty.
+    default: ''
+outputs:
+  envelope:
+    description: The path of the signed DSSE envelope.
+    value: ${{ steps.attest.outputs.envelope }}
+runs:
+  using: composite
+  steps:
+    - name: Install apx-github-actions
+      id: install
+      shell: bash
+      env:
+        # RELEASE FILLS: the exact @marsx-dev/apx-github-actions version this commit runs.
+        APX_SCAN_VERSION: '0.29.4'
+        # RELEASE FILLS: npm's dist.integrity of that version's tarball (sha512-<base64>).
+        APX_SCAN_INTEGRITY: 'sha512-K6wZa5A4IAZBTZdLG5R9EXxHC/NnmIBtzDHLhlV/d/9vG4gjVNDBw3mH2ZrrxegmtpyNVjWUlwtrnWyb4K6TnQ=='
+      run: |
+        set -euo pipefail
+        if [ "$APX_SCAN_INTEGRITY" = "sha512-UNRELEASED" ]; then
+          echo "::error::This apx-github-actions action is not a release: pin apx-dist/github-actions to a release commit."
+          exit 1
+        fi
+        if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' 2> /dev/null; then
+          echo "::error::apx-github-actions needs Node 20 or later on the runner: add actions/setup-node before this step."
+          exit 1
+        fi
+        dir="$(mktemp -d "$RUNNER_TEMP/apx-github-actions.XXXXXXXX")"
+        cd "$dir"
+        node -e '
+          const { createHash } = require("node:crypto");
+          const { writeFileSync } = require("node:fs");
+          (async () => {
+            const version = process.env.APX_SCAN_VERSION;
+            const url = `https://registry.npmjs.org/@marsx-dev/apx-github-actions/-/apx-github-actions-${version}.tgz`;
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            const got = "sha512-" + createHash("sha512").update(bytes).digest("base64");
+            if (got !== process.env.APX_SCAN_INTEGRITY) throw new Error(`@marsx-dev/apx-github-actions@${version} does not match the SHA-512 pinned in this action`);
+            writeFileSync("apx-github-actions.tgz", bytes);
+          })().catch(error => { console.log(`::error::${error.message}`); process.exit(1); });
+        '
+        : > .npmrc
+        npm install --prefix "$dir" --userconfig "$dir/.npmrc" --registry https://registry.npmjs.org \
+          --ignore-scripts --no-audit --no-fund --no-package-lock ./apx-github-actions.tgz
+        echo "bin=$dir/node_modules/@marsx-dev/apx-github-actions/bin/apx-github-actions.mjs" >> "$GITHUB_OUTPUT"
+
+    - name: Attest
+      id: attest
+      shell: bash
+      env:
+        APX_ORG: ${{ inputs.org }}
+        APX_ZONE: ${{ inputs.zone }}
+        APX_SUBJECTS: ${{ inputs.subjects }}
+        APX_OUT: ${{ inputs.out }}
+        APX_SCAN_BIN: ${{ steps.install.outputs.bin }}
+      run: |
+        set -euo pipefail
+        args=(attest --org "$APX_ORG" --zone "$APX_ZONE" --subjects "$APX_SUBJECTS")
+        if [ -n "$APX_OUT" ]; then args+=(--out "$APX_OUT"); fi
+        node "$APX_SCAN_BIN" "${args[@]}"
