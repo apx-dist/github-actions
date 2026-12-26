@@ -30,9 +30,9 @@ runs:
       shell: bash
       env:
         # RELEASE FILLS: the exact @marsx-dev/apx-github-actions version this commit runs.
-        APX_SCAN_VERSION: '0.30.4'
+        APX_SCAN_VERSION: '0.30.5'
         # RELEASE FILLS: npm's dist.integrity of that version's tarball (sha512-<base64>).
-        APX_SCAN_INTEGRITY: 'sha512-cp/elHvJ+nHtu+1BVH/T5P4SSGTSdnFiabtdhuworC/WI96eqLlIDskDHjuf/bVMD9zjBMWeWoqLWv+Z9OZrjg=='
+        APX_SCAN_INTEGRITY: 'sha512-nAitzElyLS/Qytsdprh9RpK+PuHAfhttSfVl0GUWU3AGcULuPSawYYPeO8UyLrFFvNF3aRImMbLuvF4mpQT8Bg=='
       run: |
         set -euo pipefail
         if [ "$APX_SCAN_INTEGRITY" = "sha512-UNRELEASED" ]; then
