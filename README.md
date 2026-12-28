@@ -69,6 +69,42 @@ the step fails and says so. Only a note from a workflow running on your default 
 
 Both steps need Node 20 or later on the runner (GitHub-hosted runners have it; on your own, add `actions/setup-node`).
 
+## Tell apx about a rollout and ask how the service is
+
+apx never runs or times your deploy. Your pipeline tells it when a service is deploying, when it is deployed and when it
+is in maintenance; apx pauses and reruns the service's probes, keeps alerts quiet meanwhile, and answers how the service
+is since the deploy.
+
+**First, once per deploying repository:** an apx admin adds a machine sign-in rule (Settings, machine sign-in, issuer
+GitHub Actions) that names this repository and the branch or environment that deploys, for a machine whose role holds
+`services.write` on the environment it deploys to. A role reaches no finer than an environment: that machine can send
+signals for every service in it, and can read the health of every service in your organization. Two repositories that
+must not touch each other's services need environments of their own. These steps sign in with the job's OIDC token
+through that rule; a workflow of any other repository, even in your GitHub organization, is refused.
+
+```yaml
+- run: npx @marsx-dev/apx-github-actions@<version> deploying --org acme --service acme.dev.ide --require healthy
+# … your deploy …
+- id: deployed
+  run: >-
+    npx @marsx-dev/apx-github-actions@<version> deployed --org acme --platform host --target ide --environment dev
+    --version "$GITHUB_SHA" --service acme.dev.ide
+- run: >-
+    npx @marsx-dev/apx-github-actions@<version> health --org acme --service acme.dev.ide
+    --deploy "${{ steps.deployed.outputs.deploy-id }}" --require healthy --require new-build --wait 10m
+```
+
+`deploying --require healthy` exits 1 (degraded, failing or stopped) or 2 (unknown) and sends nothing unless the service
+is healthy; `--maintenance` also turns maintenance on. `maintenance on|off --service <id> [--max-minutes 90]` tells apx
+about the service's own maintenance mode.
+
+`deployed` prints the deploy id and writes it to the step output `deploy-id`. `--approval <id>` makes it the deploy of a
+deploy approved in apx: apx refuses it (`health_deploy_mismatch`, with the reason `not_found`, `service` or `commit`) unless
+that approval names the service at this job's commit, and when a later approval's deploy has taken the service since, the
+step exits 2 and sets no deploy id. `health` exits 0 when every `--require` holds, 1 when the service is degraded, failing
+or stopped, and 2 when it is unknown, another deploy replaced yours, or the new build was not seen; `--wait` asks again
+every 20 s. What to do on a non-zero exit (roll back, stop, page someone) is your pipeline's.
+
 ## Check a signed artifact
 
 ```sh

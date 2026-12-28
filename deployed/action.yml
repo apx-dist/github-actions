@@ -2,7 +2,9 @@
 # { platform, target, version and/or digest, environment } to apx, binding a platform's version or deployment id (or an
 # image digest) to this job's commit and run, for platforms whose own record names no commit. `version` or `digest` is
 # required: a note naming neither matches no deploy, so the step fails. The job needs
-# `permissions: { id-token: write }`. Only a note from a workflow on the default branch counts for production.
+# `permissions: { id-token: write }`. Only a note from a workflow on the default branch counts for production. With
+# `service` (service health spec §10.7) it then tells apx the service is deployed, through apx's machine sign-in (a rule
+# an admin added for this repository), and sets the output `deploy-id` for a later `health --deploy` step.
 name: apx-github-actions deployed
 description: Record in apx what this job deployed, where, from which commit and run.
 inputs:
@@ -27,6 +29,16 @@ inputs:
   environment:
     description: The environment deployed to.
     default: production
+  service:
+    description: 'The apx service deployed (project.environment.name): apx is then told it is deployed. Needs a machine sign-in rule for this repository.'
+    default: ''
+  approval:
+    description: 'The apx deploy approval this deploy ran under (apr_…), with service.'
+    default: ''
+outputs:
+  deploy-id:
+    description: The deploy id apx keeps its since-deploy report under (with service).
+    value: ${{ steps.note.outputs.deploy-id }}
 runs:
   using: composite
   steps:
@@ -35,9 +47,9 @@ runs:
       shell: bash
       env:
         # RELEASE FILLS: the exact @marsx-dev/apx-github-actions version this commit runs.
-        APX_SCAN_VERSION: '0.32.0'
+        APX_SCAN_VERSION: '0.33.0'
         # RELEASE FILLS: npm's dist.integrity of that version's tarball (sha512-<base64>).
-        APX_SCAN_INTEGRITY: 'sha512-D2ckhj2hcaGj1ZWR8c5nVB3FSb2p3An00aAt9ie/U4zPS7b/tmhS4PnQ6VcNzHeISEU2F32sM/7N9eVrffipEw=='
+        APX_SCAN_INTEGRITY: 'sha512-7W8KLZnrKDHOZ/xftvOta4RZpf0aIny5F+ofanbNEW9b1OvoBWFxSOZTBit4YSlZkEUYDzUn9CoCxPHPlamXMw=='
       run: |
         set -euo pipefail
         if [ "$APX_SCAN_INTEGRITY" = "sha512-UNRELEASED" ]; then
@@ -70,6 +82,7 @@ runs:
         echo "bin=$dir/node_modules/@marsx-dev/apx-github-actions/bin/apx-github-actions.mjs" >> "$GITHUB_OUTPUT"
 
     - name: Note the deploy
+      id: note
       shell: bash
       env:
         APX_ORG: ${{ inputs.org }}
@@ -79,10 +92,14 @@ runs:
         APX_VERSION: ${{ inputs.version }}
         APX_DIGEST: ${{ inputs.digest }}
         APX_ENVIRONMENT: ${{ inputs.environment }}
+        APX_SERVICE: ${{ inputs.service }}
+        APX_APPROVAL: ${{ inputs.approval }}
         APX_SCAN_BIN: ${{ steps.install.outputs.bin }}
       run: |
         set -euo pipefail
         args=(deployed --org "$APX_ORG" --zone "$APX_ZONE" --platform "$APX_PLATFORM" --target "$APX_TARGET" --environment "$APX_ENVIRONMENT")
         if [ -n "$APX_VERSION" ]; then args+=(--version "$APX_VERSION"); fi
         if [ -n "$APX_DIGEST" ]; then args+=(--digest "$APX_DIGEST"); fi
+        if [ -n "$APX_SERVICE" ]; then args+=(--service "$APX_SERVICE"); fi
+        if [ -n "$APX_APPROVAL" ]; then args+=(--approval "$APX_APPROVAL"); fi
         node "$APX_SCAN_BIN" "${args[@]}"
